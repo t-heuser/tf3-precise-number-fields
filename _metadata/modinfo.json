@@ -1,0 +1,17 @@
+{
+    "authors": [
+        {
+            "name": "Timen4ever",
+            "role": "CREATOR"
+        }
+    ],
+    "description": "Replaces the sliders of numeric parameters (construction menu, in-game settings, mod settings) with a number field with up and down arrows.\n\nType a value and it snaps to the nearest allowed value; the arrows step to the next allowed value. You type in the unit you see (\"12 m\", \"+5 %\").\n\nParameters whose values are not numbers keep the slider.",
+    "name": "Precise Number Fields",
+    "summary": "Number fields with up/down arrows instead of sliders for numeric parameters.",
+    "tags": [
+        "Script Mod",
+        "Road Construction",
+        "Track Construction"
+    ],
+    "url": ""
+}
