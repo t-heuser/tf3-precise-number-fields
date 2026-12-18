@@ -25,6 +25,7 @@ local UNICODE_MINUS = "\226\136\146" -- U+2212, used by some number formatters
 local SCANCODE_UP = 82
 local SCANCODE_DOWN = 81
 local keyEventLogged = false
+local focusWithoutClickLogged = false
 
 -- one log line per param name and outcome, so stdout.txt shows what happened without flooding it
 local loggedDecisions : {string : boolean} = {}
@@ -249,8 +250,43 @@ local ScriptParamSpinBox = react.RegisterRecipe("PreciseNumberFieldsScriptParamS
 		commitIndex(findNeighborIndex1(spinNumbers, getCurrentIndex(), direction))
 	end
 
+	-- The field can take keyboard focus only while the mouse is over it or after a click on it. Otherwise a window
+	-- that hands focus to its first focusable child (e.g. a click on a button of the signal window) puts the field
+	-- into edit mode, and WASD types into it instead of moving the camera.
+	-- Armed on hover, not on press: the text area takes focus on the press itself, before a state change made
+	-- in the press handler has re-rendered the field as focusable.
+	local focusArmedState = react.useState(false) as ReactStateT<boolean>
+	local clickedRef = react.useRef(false) as ReactRefT<boolean>
+	local setFocusArmed = function(armed : boolean)
+		if focusArmedState:old() ~= armed then
+			focusArmedState:set(armed)
+		end
+	end
+	local disarm = function()
+		clickedRef:set(false)
+		setFocusArmed(false)
+	end
+
+	local mouseType = api.gui.mouse.Event.Type
 	-- wheel up: next larger choice; handled, so the surrounding scroll area does not scroll as well
 	react.onMouseEvent(function(evt : Gui.Mouse.Event) : boolean
+		if evt.type == mouseType.Entered or evt.type == mouseType.Moved then
+			setFocusArmed(true)
+			return false
+		elseif evt.type == mouseType.Pressed or evt.type == mouseType.Released
+				or evt.type == mouseType.Clicked or evt.type == mouseType.DoubleClicked then
+			clickedRef:set(true)
+			setFocusArmed(true)
+			return false
+		elseif evt.type == mouseType.Exited then
+			if not clickedRef:get() then
+				setFocusArmed(false)
+			end
+			return false
+		elseif evt.type == mouseType.PressedOutside then
+			disarm()
+			return false
+		end
 		if not evt.handled and evt.type == api.gui.mouse.Event.Type.Wheel and evt.yrel ~= 0 then
 			stepChoice(evt.yrel > 0 and 1 or -1)
 			return true
@@ -258,7 +294,19 @@ local ScriptParamSpinBox = react.RegisterRecipe("PreciseNumberFieldsScriptParamS
 		return false
 	end)
 
-	-- Up / down arrow keys while the field has keyboard focus (click into it). Raw key events, because
+	local onFocusChange = function(hasFocus : boolean)
+		if not hasFocus then
+			disarm()
+		elseif focusArmedState:old() then
+			clickedRef:set(true) -- focused while the mouse is over the field: keep it armed after the mouse leaves
+		elseif not focusWithoutClickLogged then
+			focusWithoutClickLogged = true
+			print(LOG_PREFIX .. "number field got focus without a click on it")
+		end
+	end
+
+	-- Up / down arrow keys while the field has keyboard focus (click one of its arrow buttons). Not in text edit mode:
+	-- the text box keeps the arrow keys and applies its own steps only when editing ends. Raw key events, because
 	-- input actions (IA_UP_2 / IA_DOWN_2) did not reach the field. Key codes are SDL scancodes, like ESC = 41
 	-- in ::/gui/menu/settings_page.tl. Held keys repeat.
 	local keyListener = function(evt : Gui.Key.Event) : boolean
@@ -287,6 +335,8 @@ local ScriptParamSpinBox = react.RegisterRecipe("PreciseNumberFieldsScriptParamS
 			builtin.Component{
 				meta = {
 					keyListener = keyListener,
+					disableFocusableRecursive = not focusArmedState:old(),
+					onFocusChange = onFocusChange,
 				},
 				layout = builtin.BoxLayout{
 					orientation = builtin.type.Orientation.Horizontal,
